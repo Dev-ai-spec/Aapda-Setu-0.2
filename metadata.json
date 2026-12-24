@@ -1,0 +1,6 @@
+{
+  "name": "AapdaSetu",
+  "description": "India Disaster Management System featuring a built-in SQLite DBMS, interactive 3D India terrain and hazard map, editable layered SVG blueprints, and a downloadable Python and SQL project bundle.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

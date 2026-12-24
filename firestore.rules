@@ -1,0 +1,157 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isValidOptionalString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && isValidOptionalString(data, 'photoURL', 500)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSavedLocation(data) {
+      return data.keys().hasAll(['ownerId', 'placeId', 'label', 'category', 'notes', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'placeId', 'label', 'category', 'notes', 'createdAt', 'updatedAt'])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.placeId is string && data.placeId.size() >= 1 && data.placeId.size() <= 256
+        && data.label is string && data.label.size() >= 1 && data.label.size() <= 160
+        && data.category is string && data.category in ['Staging Base', 'Hospital', 'Relief Shelter', 'Hazard Point', 'Depot']
+        && data.notes is string && data.notes.size() <= 500
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCloudReport(data) {
+      return data.keys().hasAll([
+        'ownerId', 'title', 'disasterType', 'severity', 'status',
+        'district', 'stateName', 'lat', 'lon', 'affectedCount',
+        'summary', 'createdAt', 'updatedAt'
+      ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'disasterType', 'severity', 'status',
+          'district', 'stateName', 'lat', 'lon', 'affectedCount',
+          'summary', 'createdAt', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId == request.auth.uid && isValidId(data.ownerId)
+        && data.title is string && data.title.size() >= 2 && data.title.size() <= 160
+        && data.disasterType is string && data.disasterType in ['Flood', 'Cyclone', 'Earthquake', 'Landslide', 'Heatwave', 'Drought', 'Industrial']
+        && data.severity is string && data.severity in ['Critical', 'High', 'Moderate', 'Low']
+        && data.status is string && data.status in ['Active', 'Monitoring', 'Contained', 'Resolved', 'Archived']
+        && data.district is string && data.district.size() >= 1 && data.district.size() <= 120
+        && data.stateName is string && data.stateName.size() >= 1 && data.stateName.size() <= 100
+        && data.lat is number && data.lat >= 5 && data.lat <= 38
+        && data.lon is number && data.lon >= 67 && data.lon <= 98
+        && data.affectedCount is number && data.affectedCount >= 0 && data.affectedCount <= 100000000
+        && data.summary is string && data.summary.size() <= 1000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // Private operator profiles (PII isolated to owner only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(userId) && isOwner(userId);
+    }
+
+    // User-saved Google Place IDs & staging notes
+    match /saved_locations/{locationId} {
+      allow get: if isValidId(locationId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(locationId)
+        && isValidSavedLocation(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(locationId)
+        && existing().ownerId == request.auth.uid
+        && isValidSavedLocation(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().placeId == existing().placeId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['label', 'category', 'notes', 'updatedAt']);
+      allow delete: if isVerified() && isValidId(locationId) && existing().ownerId == request.auth.uid;
+    }
+
+    // User-owned synced disaster field reports with terminal Archived locking
+    match /cloud_reports/{reportId} {
+      allow get: if isValidId(reportId) && isSignedIn() && existing().ownerId == request.auth.uid;
+      allow list: if isSignedIn() && resource.data.ownerId == request.auth.uid;
+      allow create: if isVerified()
+        && isValidId(reportId)
+        && isValidCloudReport(incoming())
+        && incoming().status != 'Archived'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerified()
+        && isValidId(reportId)
+        && existing().ownerId == request.auth.uid
+        && existing().status != 'Archived'
+        && isValidCloudReport(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'disasterType', 'severity', 'status',
+            'district', 'stateName', 'lat', 'lon',
+            'affectedCount', 'summary', 'updatedAt'
+          ])
+        );
+      allow delete: if isVerified() && isValidId(reportId) && existing().ownerId == request.auth.uid;
+    }
+  }
+}

@@ -1,0 +1,188 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Inter", "Noto Sans Devanagari", "Noto Sans Telugu", "Noto Sans Tamil", "Noto Sans Bengali", "Noto Sans Gujarati", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gurmukhi", "Noto Sans Oriya", "Noto Sans Arabic", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Inter", "Noto Sans Devanagari", "Noto Sans Telugu", "Noto Sans Tamil", "Noto Sans Bengali", "Noto Sans Gujarati", "Noto Sans Kannada", "Noto Sans Malayalam", "Noto Sans Gurmukhi", "Noto Sans Oriya", "Noto Sans Arabic", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html {
+    scroll-behavior: smooth;
+    background-color: #f4f6f8;
+    color: #0f172a;
+    font-family: var(--font-sans);
+  }
+
+  html[dir="rtl"] {
+    font-family: "Noto Sans Arabic", "Noto Nastaliq Urdu", "Inter", ui-sans-serif, system-ui, sans-serif;
+  }
+
+  html[lang="ur-IN"] body,
+  html[lang="hi-IN"] body,
+  html[lang="te-IN"] body,
+  html[lang="ta-IN"] body,
+  html[lang="bn-IN"] body,
+  html[lang="mr-IN"] body,
+  html[lang="gu-IN"] body,
+  html[lang="kn-IN"] body,
+  html[lang="ml-IN"] body,
+  html[lang="pa-IN"] body,
+  html[lang="or-IN"] body,
+  html[lang="as-IN"] body {
+    line-height: 1.62;
+  }
+
+  body,
+  #root {
+    min-height: 100%;
+    font-family: inherit;
+    transition: background-color 280ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 280ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  html.theme-oled,
+  html.theme-oled body,
+  html.theme-oled #root {
+    background-color: #000000;
+    color: #f5f5f7;
+  }
+
+  ::-webkit-scrollbar {
+    width: 7px;
+    height: 7px;
+  }
+  ::-webkit-scrollbar-track {
+    background: transparent;
+  }
+  ::-webkit-scrollbar-thumb {
+    background: rgba(100, 116, 139, 0.28);
+    border-radius: 9999px;
+  }
+  html.theme-oled ::-webkit-scrollbar-thumb {
+    background: #1e1e22;
+  }
+}
+
+.ease-civic {
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.civic-shadow {
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04), 0 10px 30px -12px rgba(15, 23, 42, 0.08);
+}
+
+.civic-shadow-lg {
+  box-shadow: 0 2px 6px rgba(15, 23, 42, 0.04), 0 24px 48px -20px rgba(15, 23, 42, 0.14);
+}
+
+.no-scrollbar::-webkit-scrollbar {
+  display: none;
+}
+.no-scrollbar {
+  -ms-overflow-style: none;
+  scrollbar-width: none;
+}
+
+@keyframes softSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-soft-up {
+  animation: softSlideUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes civicPulseDot {
+  0%, 100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+  50% {
+    opacity: 0.45;
+    transform: scale(0.88);
+  }
+}
+
+.animate-civic-pulse {
+  animation: civicPulseDot 2.1s ease-in-out infinite;
+}
+
+@keyframes markerPulseCritical {
+  0% {
+    transform: scale(0.75);
+    opacity: 0.85;
+  }
+  70% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(2.1);
+    opacity: 0;
+  }
+}
+
+.marker-pulse-critical {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.marker-pulse-critical::before {
+  content: "";
+  position: absolute;
+  inset: -4px;
+  border-radius: 9999px;
+  border: 2px solid #dc2626;
+  background: rgba(220, 38, 38, 0.2);
+  pointer-events: none;
+  animation: markerPulseCritical 1.8s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+@keyframes civicRadarSpin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+.backend-ambient-canvas {
+  background-color: #0b0b0e;
+  background-image: radial-gradient(
+    ellipse 64% 56% at 50% 48%,
+    rgba(30, 48, 126, 0.36) 0%,
+    rgba(18, 28, 72, 0.18) 42%,
+    rgba(11, 11, 14, 0) 76%
+  );
+}
+
+.backend-sidebar-scroll::-webkit-scrollbar {
+  width: 5px;
+}
+.backend-sidebar-scroll::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 9999px;
+}
+.backend-sidebar-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.16);
+}

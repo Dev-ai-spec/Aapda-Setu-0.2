@@ -1,0 +1,133 @@
+{
+  "code": "en",
+  "name": "English",
+  "nativeName": "English",
+  "speechLang": "en-IN",
+  "dir": "ltr",
+  "ui": {
+    "sos": "SOS — Get Help",
+    "shelter": "Nearest Safe Shelter",
+    "helpBot": "Ask Help Bot",
+    "installApp": "Install App",
+    "resetView": "Reset India View",
+    "send": "Send",
+    "sendSosHere": "Send SOS Here",
+    "call112": "Call 112",
+    "safe": "Safe",
+    "watch": "Watch",
+    "alert": "Alert",
+    "helpline": "Helpline",
+    "openShelter": "Nearest Open Shelter",
+    "tapRoute": "Tap for Route",
+    "promptHint": "You're safe to tap any state. We'll find the closest open shelter.",
+    "botTitle": "Help Assistant",
+    "botSubtitle": "Works offline · Voice or text",
+    "botGreeting": "I'm here with you. Tell me what's happening or tap a quick option below.",
+    "inputPlaceholder": "Type or tap the mic…",
+    "voiceListening": "Listening… speak calmly.",
+    "voiceUnsupported": "Voice input is not available in this browser.",
+    "savedOffline": "Saved on phone — will send automatically when signal returns.",
+    "chips": [
+      {
+        "label": "I need rescue",
+        "query": "medical trapped rescue"
+      },
+      {
+        "label": "Nearest shelter",
+        "query": "nearest shelter"
+      },
+      {
+        "label": "Flood safety steps",
+        "query": "flood water rising"
+      },
+      {
+        "label": "Call 112",
+        "query": "helpline 112"
+      }
+    ]
+  },
+  "intents": {
+    "flood": {
+      "keywords": [
+        "flood",
+        "water",
+        "rain",
+        "drown",
+        "submerged",
+        "river"
+      ],
+      "reply": "Move to higher ground right away. Keep away from electric poles and flowing water. Do not walk or drive through deep water. Tap Nearest Safe Shelter below or dial 112 if water enters your home."
+    },
+    "earthquake": {
+      "keywords": [
+        "earthquake",
+        "quake",
+        "tremor",
+        "shaking",
+        "shake"
+      ],
+      "reply": "Drop down, cover your head under a sturdy table, and hold on until shaking stops. Stay away from glass and balconies. Once calm, step outside using stairs—never use lifts."
+    },
+    "cyclone": {
+      "keywords": [
+        "cyclone",
+        "storm",
+        "wind",
+        "hurricane",
+        "gale"
+      ],
+      "reply": "Stay indoors away from windows. Switch off gas and loose power plugs. Keep drinking water, a torch, and charged phone close. Move to a pucca shelter if local alerts advise evacuation."
+    },
+    "landslide": {
+      "keywords": [
+        "landslide",
+        "mudslide",
+        "rock",
+        "hill",
+        "slope"
+      ],
+      "reply": "Move away from steep slopes, cracking walls, and muddy streams immediately. Go to flat open ground perpendicular to the slide path. Call 112 or your state helpline 1070 if anyone is trapped."
+    },
+    "heatwave_fire": {
+      "keywords": [
+        "heat",
+        "heatwave",
+        "fire",
+        "burn",
+        "smoke",
+        "hot"
+      ],
+      "reply": "For fire: stay low under smoke, exit via stairs, and dial 101 or 112 immediately. For heatwave: move to shade, sip cool ORS water, and loosen tight clothes. Help elderly neighbors stay hydrated."
+    },
+    "medical_trapped": {
+      "keywords": [
+        "trapped",
+        "medical",
+        "injured",
+        "hurt",
+        "help",
+        "rescue",
+        "bleeding",
+        "unconscious"
+      ],
+      "reply": "Take a slow breath—you are not alone. Tap SOS — Get Help right now to share your live location. Conserve phone battery, make tapping sounds if trapped, and call 112 immediately."
+    },
+    "shelter_helpline": {
+      "keywords": [
+        "shelter",
+        "camp",
+        "helpline",
+        "112",
+        "1070",
+        "1077",
+        "number",
+        "safe"
+      ],
+      "reply": "Dial 112 for National Emergency Rescue (free, 24/7). State Disaster Helpline is 1070 and District Helpline is 1077. Tap Nearest Safe Shelter on the map for the closest open camp route."
+    },
+    "fallback": {
+      "keywords": [],
+      "reply": "I am here to help. You can ask about flood, earthquake, cyclone, landslide, fire, rescue, or nearest shelter—or tap SOS — Get Help anytime. Emergency number: 112."
+    }
+  }
+}

@@ -1,0 +1,161 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Private authenticated operator profile stored under the user's UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "email": {
+          "type": "string",
+          "format": "email",
+          "maxLength": 200
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "email", "createdAt", "updatedAt"]
+    },
+    "SavedLocation": {
+      "title": "Saved Location",
+      "description": "User-pinned staging location or real Indian reference point linked by Google Place ID.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "placeId": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "label": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "category": {
+          "type": "string",
+          "enum": ["Staging Base", "Hospital", "Relief Shelter", "Hazard Point", "Depot"]
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["ownerId", "placeId", "label", "category", "notes", "createdAt", "updatedAt"]
+    },
+    "CloudReport": {
+      "title": "Cloud Field Report",
+      "description": "Cross-device synced disaster field report belonging to the authenticated operator.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "disasterType": {
+          "type": "string",
+          "enum": ["Flood", "Cyclone", "Earthquake", "Landslide", "Heatwave", "Drought", "Industrial"]
+        },
+        "severity": {
+          "type": "string",
+          "enum": ["Critical", "High", "Moderate", "Low"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["Active", "Monitoring", "Contained", "Resolved", "Archived"]
+        },
+        "district": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "stateName": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "lat": {
+          "type": "number"
+        },
+        "lon": {
+          "type": "number"
+        },
+        "affectedCount": {
+          "type": "number"
+        },
+        "summary": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "disasterType",
+        "severity",
+        "status",
+        "district",
+        "stateName",
+        "lat",
+        "lon",
+        "affectedCount",
+        "summary",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private operator profile readable and writable only by the owning user."
+    },
+    "/saved_locations/{locationId}": {
+      "schema": { "$ref": "#/entities/SavedLocation" },
+      "description": "User-saved Google Place IDs and field staging notes owned by the creator."
+    },
+    "/cloud_reports/{reportId}": {
+      "schema": { "$ref": "#/entities/CloudReport" },
+      "description": "Synced disaster field reports owned by the creator with terminal Archived locking."
+    }
+  }
+}
