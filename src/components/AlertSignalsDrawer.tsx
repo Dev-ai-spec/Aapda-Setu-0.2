@@ -1,18 +1,21 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import {
   Bell,
   BellRing,
   CheckCircle2,
   ChevronDown,
+  CloudRain,
   ExternalLink,
   Play,
   Radio,
   RotateCcw,
   ShieldAlert,
   SlidersHorizontal,
+  Square,
   Volume2,
   VolumeX,
+  Wind,
   X,
 } from 'lucide-react';
 import type { LiveAlertSignal, NotificationPermState } from '../hooks/useSystemAlerts.ts';
@@ -24,6 +27,11 @@ import {
   type AlertToneStyle,
   type SeverityAudioProfile,
 } from '../lib/alertAudio.ts';
+import {
+  AMBIENT_CUE_OPTIONS,
+  type AmbientAudioSettings,
+  type AmbientWeatherCue,
+} from '../lib/ambientWeatherAudio.ts';
 import { formatRelativeAge, type OfficialLiveFeedResponse } from '../lib/validators.ts';
 
 interface AlertSignalsDrawerProps {
@@ -33,6 +41,8 @@ interface AlertSignalsDrawerProps {
   permission: NotificationPermState;
   soundEnabled: boolean;
   audioSettings?: AlertAudioSettings;
+  ambientSettings?: AmbientAudioSettings;
+  ambientPreviewActive?: boolean;
   officialFeed?: OfficialLiveFeedResponse | null;
   signals: LiveAlertSignal[];
   onEnableNotifications: () => void;
@@ -40,6 +50,10 @@ interface AlertSignalsDrawerProps {
   onUpdateAudioProfile?: (level: AlertSeverityLevel, patch: Partial<SeverityAudioProfile>) => void;
   onPreviewAudio?: (level: AlertSeverityLevel) => void;
   onResetAudio?: () => void;
+  onUpdateAmbientSettings?: (patch: Partial<AmbientAudioSettings>) => void;
+  onPreviewAmbient?: (cue?: AmbientWeatherCue) => void;
+  onStopAmbientPreview?: () => void;
+  onResetAmbient?: () => void;
   onSendTestSignal: (level?: AlertSeverityLevel) => void;
   onFocusRegion: (regionName: string) => void;
 }
@@ -55,6 +69,8 @@ export default function AlertSignalsDrawer({
   permission,
   soundEnabled,
   audioSettings,
+  ambientSettings,
+  ambientPreviewActive = false,
   officialFeed,
   signals,
   onEnableNotifications,
@@ -62,10 +78,25 @@ export default function AlertSignalsDrawer({
   onUpdateAudioProfile,
   onPreviewAudio,
   onResetAudio,
+  onUpdateAmbientSettings,
+  onPreviewAmbient,
+  onStopAmbientPreview,
+  onResetAmbient,
   onSendTestSignal,
   onFocusRegion,
 }: AlertSignalsDrawerProps) {
   const [showAudioCustomizer, setShowAudioCustomizer] = useState(false);
+  const [showAmbientCustomizer, setShowAmbientCustomizer] = useState(false);
+
+  useEffect(() => {
+    if (!open) {
+      onStopAmbientPreview?.();
+    }
+  }, [open, onStopAmbientPreview]);
+
+  const activeAmbientOption = ambientSettings
+    ? AMBIENT_CUE_OPTIONS.find((opt) => opt.id === ambientSettings.cue)
+    : undefined;
 
   const surface = oledMode
     ? 'border-[#1F1F1F] bg-[#0A0A0A] text-[#FFFFFF]'
@@ -140,6 +171,8 @@ export default function AlertSignalsDrawer({
               </button>
             </div>
 
+            {/* Scrollable Body (Controls + Signal Feed) */}
+            <div className="flex-1 overflow-y-auto">
             {/* Notification Controls */}
             <div className={`border-b p-4 ${divider} ${well}`}>
               <div className="flex flex-wrap items-center justify-between gap-2">
@@ -384,10 +417,256 @@ export default function AlertSignalsDrawer({
                   )}
                 </div>
               )}
+              {/* Ambient Weather Cues Customizer */}
+              {ambientSettings && onUpdateAmbientSettings && onPreviewAmbient && (
+                <>
+                  <button
+                    type="button"
+                    aria-expanded={showAmbientCustomizer}
+                    onClick={() => setShowAmbientCustomizer((v) => !v)}
+                    className={`mt-2.5 flex min-h-[44px] w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-semibold transition-colors ${
+                      oledMode
+                        ? 'border-[#1F1F1F] bg-[#0A0A0A] text-white hover:border-[#10B981]'
+                        : 'border-[#E5E7EB] bg-white text-[#0F172A] hover:border-[#0F766E]'
+                    }`}
+                  >
+                    <span className="inline-flex items-center gap-1.5">
+                      <CloudRain
+                        className={`h-3.5 w-3.5 ${oledMode ? 'text-[#10B981]' : 'text-[#0F766E]'}`}
+                        aria-hidden="true"
+                      />
+                      Ambient Weather Cues
+                    </span>
+                    <span className="inline-flex items-center gap-2">
+                      <span
+                        className={`text-[10px] font-medium ${
+                          ambientSettings.enabled && ambientSettings.cue !== 'off'
+                            ? oledMode
+                              ? 'text-[#10B981]'
+                              : 'text-[#0F766E]'
+                            : muted
+                        }`}
+                      >
+                        {ambientSettings.enabled && ambientSettings.cue !== 'off'
+                          ? activeAmbientOption?.label ?? 'Auto-match'
+                          : 'Off'}
+                      </span>
+                      <ChevronDown
+                        className={`h-4 w-4 transition-transform ${showAmbientCustomizer ? 'rotate-180' : ''}`}
+                        aria-hidden="true"
+                      />
+                    </span>
+                  </button>
+
+                  {showAmbientCustomizer && (
+                    <div
+                      className={`mt-2.5 space-y-3 rounded-2xl border p-3.5 ${
+                        oledMode ? 'border-[#1F1F1F] bg-[#0A0A0A]' : 'border-[#E5E7EB] bg-white'
+                      }`}
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex items-center gap-1.5 text-xs font-bold">
+                            <Wind
+                              className={`h-3.5 w-3.5 ${oledMode ? 'text-[#10B981]' : 'text-[#0F766E]'}`}
+                              aria-hidden="true"
+                            />
+                            Severe Weather Soundscapes
+                          </div>
+                          <p className={`mt-0.5 text-[10px] leading-relaxed ${muted}`}>
+                            Synthesized offline via Web Audio when alerts arrive. Zero downloads.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          aria-pressed={ambientSettings.enabled}
+                          onClick={() =>
+                            onUpdateAmbientSettings({ enabled: !ambientSettings.enabled })
+                          }
+                          className={`inline-flex min-h-[36px] shrink-0 items-center gap-1.5 rounded-full border px-3 text-[11px] font-bold transition-colors ${
+                            ambientSettings.enabled
+                              ? oledMode
+                                ? 'border-[#10B981] bg-[#10B981]/15 text-[#10B981]'
+                                : 'border-[#0F766E] bg-[#E6F4F1] text-[#065F46]'
+                              : oledMode
+                                ? 'border-[#1F1F1F] bg-black text-[#A1A1AA]'
+                                : 'border-[#E5E7EB] bg-[#F8FAFC] text-[#64748B]'
+                          }`}
+                        >
+                          {ambientSettings.enabled ? (
+                            <Volume2 className="h-3.5 w-3.5" aria-hidden="true" />
+                          ) : (
+                            <VolumeX className="h-3.5 w-3.5" aria-hidden="true" />
+                          )}
+                          {ambientSettings.enabled ? 'Enabled' : 'Muted'}
+                        </button>
+                      </div>
+
+                      {/* Cue Selector Grid */}
+                      <div>
+                        <div className={`mb-1.5 text-[10px] font-semibold uppercase tracking-wide ${muted}`}>
+                          Sound Profile
+                        </div>
+                        <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3">
+                          {AMBIENT_CUE_OPTIONS.map((opt) => {
+                            const selected = ambientSettings.cue === opt.id;
+                            return (
+                              <button
+                                key={opt.id}
+                                type="button"
+                                aria-pressed={selected}
+                                onClick={() => onUpdateAmbientSettings({ cue: opt.id })}
+                                className={`min-h-[36px] rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-semibold transition-colors ${
+                                  selected
+                                    ? oledMode
+                                      ? 'border-[#10B981] bg-[#10B981]/15 text-[#10B981]'
+                                      : 'border-[#0F766E] bg-[#E6F4F1] text-[#065F46]'
+                                    : oledMode
+                                      ? 'border-[#1F1F1F] bg-black text-[#D4D4D8] hover:border-[#3F3F46]'
+                                      : 'border-[#E5E7EB] bg-[#F8FAFC] text-[#334155] hover:border-[#0F766E]/40'
+                                }`}
+                              >
+                                {opt.label}
+                              </button>
+                            );
+                          })}
+                        </div>
+                        {activeAmbientOption && (
+                          <p className={`mt-1.5 text-[10px] ${muted}`}>{activeAmbientOption.hint}</p>
+                        )}
+                      </div>
+
+                      {/* Severity Trigger Scope */}
+                      <div className="grid grid-cols-2 gap-2">
+                        <button
+                          type="button"
+                          aria-pressed={ambientSettings.severeOnly}
+                          onClick={() => onUpdateAmbientSettings({ severeOnly: true })}
+                          className={`min-h-[40px] rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                            ambientSettings.severeOnly
+                              ? oledMode
+                                ? 'border-[#EA580C] bg-[#EA580C]/15 text-orange-300'
+                                : 'border-[#B45309] bg-[#FFF7ED] text-[#B45309]'
+                              : oledMode
+                                ? 'border-[#1F1F1F] bg-black text-[#A1A1AA]'
+                                : 'border-[#E5E7EB] bg-[#F8FAFC] text-[#475569]'
+                          }`}
+                        >
+                          Red &amp; Orange Only
+                        </button>
+                        <button
+                          type="button"
+                          aria-pressed={!ambientSettings.severeOnly}
+                          onClick={() => onUpdateAmbientSettings({ severeOnly: false })}
+                          className={`min-h-[40px] rounded-lg border px-2.5 py-1.5 text-[11px] font-semibold transition-colors ${
+                            !ambientSettings.severeOnly
+                              ? oledMode
+                                ? 'border-[#10B981] bg-[#10B981]/15 text-[#10B981]'
+                                : 'border-[#0F766E] bg-[#E6F4F1] text-[#065F46]'
+                              : oledMode
+                                ? 'border-[#1F1F1F] bg-black text-[#A1A1AA]'
+                                : 'border-[#E5E7EB] bg-[#F8FAFC] text-[#475569]'
+                          }`}
+                        >
+                          All Warning Levels
+                        </button>
+                      </div>
+
+                      {/* Volume & Duration Sliders */}
+                      <div className="grid grid-cols-2 gap-3 text-[10px]">
+                        <label className="block">
+                          <span className={`flex justify-between font-semibold ${muted}`}>
+                            <span>Volume</span>
+                            <span className="font-mono">{ambientSettings.volume}%</span>
+                          </span>
+                          <input
+                            type="range"
+                            min={0}
+                            max={100}
+                            value={ambientSettings.volume}
+                            onChange={(e) =>
+                              onUpdateAmbientSettings({ volume: Number(e.target.value) })
+                            }
+                            aria-label="Ambient weather cue volume"
+                            className={`mt-1.5 w-full ${oledMode ? 'accent-[#10B981]' : 'accent-[#0F766E]'}`}
+                          />
+                        </label>
+                        <label className="block">
+                          <span className={`flex justify-between font-semibold ${muted}`}>
+                            <span>Duration</span>
+                            <span className="font-mono">{ambientSettings.durationSec}s</span>
+                          </span>
+                          <input
+                            type="range"
+                            min={2}
+                            max={10}
+                            step={1}
+                            value={ambientSettings.durationSec}
+                            onChange={(e) =>
+                              onUpdateAmbientSettings({ durationSec: Number(e.target.value) })
+                            }
+                            aria-label="Ambient weather cue duration"
+                            className={`mt-1.5 w-full ${oledMode ? 'accent-[#10B981]' : 'accent-[#0F766E]'}`}
+                          />
+                        </label>
+                      </div>
+
+                      {/* Preview & Reset */}
+                      <div className="flex items-center justify-between gap-2 pt-0.5">
+                        <button
+                          type="button"
+                          disabled={
+                            ambientSettings.cue === 'off' || ambientSettings.volume <= 0
+                          }
+                          onClick={() => {
+                            if (ambientPreviewActive) {
+                              onStopAmbientPreview?.();
+                            } else {
+                              onPreviewAmbient(ambientSettings.cue);
+                            }
+                          }}
+                          className={`inline-flex min-h-[40px] items-center gap-1.5 rounded-full border px-3.5 text-xs font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-45 ${
+                            ambientPreviewActive
+                              ? oledMode
+                                ? 'border-[#DC2626] bg-[#DC2626]/20 text-red-300'
+                                : 'border-[#DC2626] bg-red-50 text-[#DC2626]'
+                              : oledMode
+                                ? 'border-[#10B981] bg-[#10B981]/15 text-[#10B981] hover:bg-[#10B981]/25'
+                                : 'border-[#0F766E] bg-[#0F766E] text-white hover:bg-[#0D625C]'
+                          }`}
+                        >
+                          {ambientPreviewActive ? (
+                            <>
+                              <Square className="h-3 w-3 fill-current" aria-hidden="true" />
+                              Stop Preview
+                            </>
+                          ) : (
+                            <>
+                              <Play className="h-3 w-3 fill-current" aria-hidden="true" />
+                              Preview Cue
+                            </>
+                          )}
+                        </button>
+
+                        {onResetAmbient && (
+                          <button
+                            type="button"
+                            onClick={onResetAmbient}
+                            className={`inline-flex min-h-[36px] items-center gap-1 px-1 text-[11px] font-semibold ${muted} hover:underline`}
+                          >
+                            <RotateCcw className="h-3 w-3" aria-hidden="true" />
+                            Reset ambient defaults
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+                </>
+              )}
             </div>
 
             {/* Signal Feed */}
-            <div className="flex-1 space-y-2.5 overflow-y-auto p-4">
+            <div className="space-y-2.5 p-4">
               {officialFeed && officialFeed.earthquakes.length > 0 && (
                 <div className={`rounded-2xl border p-3 ${oledMode ? 'border-[#1F1F1F] bg-black' : 'border-[#E5E7EB] bg-[#F8FAFC]'}`}>
                   <div className={`text-[10px] font-bold uppercase tracking-wider ${muted}`}>
@@ -455,6 +734,7 @@ export default function AlertSignalsDrawer({
                   );
                 })
               )}
+            </div>
             </div>
           </motion.div>
         </motion.div>

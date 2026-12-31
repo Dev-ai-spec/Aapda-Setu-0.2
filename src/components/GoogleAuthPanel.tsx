@@ -75,7 +75,7 @@ export default function GoogleAuthPanel({
           }
         },
       });
-      btnRef.current.innerHTML = '';
+      btnRef.current.replaceChildren();
       window.google.accounts.id.renderButton(btnRef.current, {
         theme: oledMode ? 'filled_black' : 'outline',
         size: 'large',

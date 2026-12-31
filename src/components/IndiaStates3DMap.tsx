@@ -37,15 +37,21 @@ import {
 } from '../data/indiaStatesData.ts';
 import { isCampSubmergedAtLevel, latLonToWorld, worldToLatLon } from './indiaGeo.ts';
 import { useLanguage } from '../context/LanguageContext.tsx';
+import { copyTextVerified } from '../lib/clipboard.ts';
+import WeatherOverlayControls from './WeatherOverlayControls.tsx';
 import {
+  RADAR_TIMELINE_FRAMES,
   buildPrecipitationTexture,
   createDopplerRadarSweepMaterial,
   createPrecipitationOverlayMaterial,
+  createWindStreamSystem,
   fetchLiveRadarSnapshot,
   getIndiaRadarBounds,
-  precipBandLabel,
   precipColorRgba,
+  windDirToWorldFlow,
+  windSpeedColorHex,
   type RadarSnapshot,
+  type WindStreamState,
 } from '../lib/weatherRadar.ts';
 
 interface IndiaStates3DMapProps {
@@ -358,10 +364,15 @@ export default function IndiaStates3DMap({
   const [quakeCount, setQuakeCount] = useState<number>(0);
   const [stateWeather, setStateWeather] = useState<Record<string, StateWeather>>({});
   const [showRadar, setShowRadar] = useState(false);
+  const [showWind, setShowWind] = useState(false);
   const [radarSnap, setRadarSnap] = useState<RadarSnapshot | null>(null);
   const [radarLoading, setRadarLoading] = useState(false);
+  const [radarPlaying, setRadarPlaying] = useState(true);
+  const [radarFrameIdx, setRadarFrameIdx] = useState(3); // Default to 'Now'
+  const [radarOpacity, setRadarOpacity] = useState(0.8);
 
   const motionPaused = lowBattery2D || Boolean(prefersReducedMotion);
+  const weatherActive = showRadar || showWind;
 
   const selectedFeature = useMemo(
     () => features.find((f) => f.code === selectedCode) ?? null,
@@ -584,9 +595,16 @@ export default function IndiaStates3DMap({
     routeDestHalo: THREE.Mesh | null;
     routePulseBeads: Array<{ mesh: THREE.Mesh; offset: number; curve: THREE.CatmullRomCurve3 }>;
     radarGroup: THREE.Group | null;
+    windGroup: THREE.Group | null;
+    windStream: WindStreamState | null;
     radarSweepMat: THREE.ShaderMaterial | null;
     precipMat: THREE.ShaderMaterial | null;
     precipTex: THREE.CanvasTexture | null;
+    radarCells: RadarSnapshot['cells'];
+    radarOpacity: number;
+    radarFrameIdx: number;
+    radarDriftX: number;
+    radarDriftZ: number;
     fxMaterials: THREE.ShaderMaterial[];
     fxRings: Array<{ mesh: THREE.Mesh; phase: number; maxScale: number; speed: number; baseOpacity: number }>;
   }>({
@@ -611,9 +629,16 @@ export default function IndiaStates3DMap({
     routeDestHalo: null,
     routePulseBeads: [],
     radarGroup: null,
+    windGroup: null,
+    windStream: null,
     radarSweepMat: null,
     precipMat: null,
     precipTex: null,
+    radarCells: [],
+    radarOpacity: 0.8,
+    radarFrameIdx: 3,
+    radarDriftX: 0.707,
+    radarDriftZ: -0.707,
     fxMaterials: [],
     fxRings: [],
   });
@@ -623,6 +648,13 @@ export default function IndiaStates3DMap({
   useEffect(() => { sceneState.current.motionPaused = motionPaused; }, [motionPaused]);
   useEffect(() => { sceneState.current.activeFilter = activeFilter; }, [activeFilter]);
   useEffect(() => { sceneState.current.floodLevel = floodLevel; }, [floodLevel]);
+  useEffect(() => { sceneState.current.radarOpacity = radarOpacity; }, [radarOpacity]);
+  useEffect(() => { sceneState.current.radarFrameIdx = radarFrameIdx; }, [radarFrameIdx]);
+  useEffect(() => {
+    sceneState.current.radarCells = radarSnap?.cells ?? [];
+    sceneState.current.radarDriftX = radarSnap?.driftVecX ?? 0.707;
+    sceneState.current.radarDriftZ = radarSnap?.driftVecZ ?? -0.707;
+  }, [radarSnap]);
 
   useEffect(() => {
     if (!selectedFeature) return;
@@ -725,15 +757,17 @@ export default function IndiaStates3DMap({
       })
     );
     const radarGroup = new THREE.Group();
+    const windGroup = new THREE.Group();
     floodMesh.rotation.x = -Math.PI / 2;
     floodMesh.position.set(0.8, 0.56, 0.1);
     floodMesh.visible = false;
-    scene.add(statesGroup, floodMesh, hazardFxGroup, campGroup, routeGroup, beaconGroup, radarGroup);
+    scene.add(statesGroup, floodMesh, hazardFxGroup, campGroup, routeGroup, beaconGroup, radarGroup, windGroup);
     sceneState.current.hazardFxGroup = hazardFxGroup;
     sceneState.current.campGroup = campGroup;
     sceneState.current.routeGroup = routeGroup;
     sceneState.current.beaconGroup = beaconGroup;
     sceneState.current.radarGroup = radarGroup;
+    sceneState.current.windGroup = windGroup;
     sceneState.current.floodMesh = floodMesh;
 
     const stateMeshes: StateMeshMeta[] = [];
@@ -929,9 +963,25 @@ export default function IndiaStates3DMap({
       }
       if (sceneState.current.radarSweepMat) {
         sceneState.current.radarSweepMat.uniforms.uTime.value = elapsed;
+        sceneState.current.radarSweepMat.uniforms.uOpacity.value = sceneState.current.radarOpacity;
       }
       if (sceneState.current.precipMat) {
+        const frame = RADAR_TIMELINE_FRAMES[sceneState.current.radarFrameIdx] ?? RADAR_TIMELINE_FRAMES[3];
+        const driftScale = (frame.offsetMin / 60) * 0.11;
         sceneState.current.precipMat.uniforms.uTime.value = elapsed;
+        sceneState.current.precipMat.uniforms.uOpacity.value = (oledMode ? 0.92 : 0.82) * sceneState.current.radarOpacity;
+        sceneState.current.precipMat.uniforms.uUvOffset.value.set(
+          sceneState.current.radarDriftX * driftScale,
+          -sceneState.current.radarDriftZ * driftScale
+        );
+      }
+      if (sceneState.current.windStream && !sceneState.current.motionPaused) {
+        sceneState.current.windStream.update(
+          dt,
+          sceneState.current.radarCells,
+          oledMode,
+          sceneState.current.radarOpacity
+        );
       }
       const fMesh = sceneState.current.floodMesh;
       if (fMesh) {
@@ -971,6 +1021,12 @@ export default function IndiaStates3DMap({
       disposeGroup(routeGroup);
       disposeGroup(beaconGroup);
       disposeGroup(radarGroup);
+      if (sceneState.current.windStream) {
+        windGroup.remove(sceneState.current.windStream.lines);
+        sceneState.current.windStream.dispose();
+        sceneState.current.windStream = null;
+      }
+      disposeGroup(windGroup);
       if (sceneState.current.precipTex) {
         sceneState.current.precipTex.dispose();
         sceneState.current.precipTex = null;
@@ -990,6 +1046,7 @@ export default function IndiaStates3DMap({
       sceneState.current.beaconGroup = null;
       sceneState.current.hazardFxGroup = null;
       sceneState.current.radarGroup = null;
+      sceneState.current.windGroup = null;
       sceneState.current.radarSweepMat = null;
       sceneState.current.precipMat = null;
       sceneState.current.floodMesh = null;
@@ -1011,7 +1068,7 @@ export default function IndiaStates3DMap({
   }, []);
 
   useEffect(() => {
-    if (!showRadar) return;
+    if (!weatherActive) return;
     let active = true;
     setRadarLoading(true);
     void fetchLiveRadarSnapshot(null).then((snap) => {
@@ -1022,7 +1079,17 @@ export default function IndiaStates3DMap({
     return () => {
       active = false;
     };
-  }, [showRadar]);
+  }, [weatherActive]);
+
+  // Animated timeline playback loop (-60m -> Now -> +40m) when Radar or Wind overlay is active
+  useEffect(() => {
+    if (!weatherActive || !radarPlaying || motionPaused) return;
+    const id = window.setInterval(() => {
+      if (document.hidden) return;
+      setRadarFrameIdx((prev) => (prev + 1) % RADAR_TIMELINE_FRAMES.length);
+    }, 1100);
+    return () => window.clearInterval(id);
+  }, [weatherActive, radarPlaying, motionPaused]);
 
   // Render live 3D Doppler radar sweep and precipitation intensity heatmap layer
   useEffect(() => {
@@ -1042,7 +1109,7 @@ export default function IndiaStates3DMap({
 
     if (cells.length > 0) {
       const tex = buildPrecipitationTexture(cells, 256);
-      const precipMat = createPrecipitationOverlayMaterial(tex, oledMode);
+      const precipMat = createPrecipitationOverlayMaterial(tex, oledMode, radarOpacity);
       const precipPlane = new THREE.Mesh(
         new THREE.PlaneGeometry(bounds.width * 1.12, bounds.height * 1.12),
         precipMat
@@ -1064,7 +1131,7 @@ export default function IndiaStates3DMap({
           new THREE.MeshBasicMaterial({
             color: colColor,
             transparent: true,
-            opacity: oledMode ? 0.72 : 0.62,
+            opacity: (oledMode ? 0.72 : 0.62) * radarOpacity,
             depthWrite: false,
           })
         );
@@ -1074,13 +1141,30 @@ export default function IndiaStates3DMap({
     }
 
     const sweepSize = Math.max(bounds.width, bounds.height) * 1.14;
-    const sweepMat = createDopplerRadarSweepMaterial(oledMode);
+    const sweepMat = createDopplerRadarSweepMaterial(oledMode, radarOpacity);
     const sweepDisc = new THREE.Mesh(new THREE.PlaneGeometry(sweepSize, sweepSize), sweepMat);
     sweepDisc.rotation.x = -Math.PI / 2;
     sweepDisc.position.set(bounds.centerX, 1.18, bounds.centerZ);
     rGrp.add(sweepDisc);
     sceneState.current.radarSweepMat = sweepMat;
-  }, [showRadar, radarSnap, oledMode, lowBattery2D, sceneVersion]);
+  }, [showRadar, radarSnap, oledMode, lowBattery2D, sceneVersion, radarOpacity]);
+
+  // Render live animated 3D Wind Vector streamline arrows across India
+  useEffect(() => {
+    const wGrp = sceneState.current.windGroup;
+    if (!wGrp || lowBattery2D) return;
+    if (sceneState.current.windStream) {
+      wGrp.remove(sceneState.current.windStream.lines);
+      sceneState.current.windStream.dispose();
+      sceneState.current.windStream = null;
+    }
+    disposeGroup(wGrp);
+    if (!showWind || !radarSnap?.cells.length) return;
+
+    const windStream = createWindStreamSystem(radarSnap.cells, oledMode, 110);
+    wGrp.add(windStream.lines);
+    sceneState.current.windStream = windStream;
+  }, [showWind, radarSnap, oledMode, lowBattery2D, sceneVersion]);
 
   // Build disaster-specific 3D animations synced to activeFilter
   useEffect(() => {
@@ -1386,8 +1470,12 @@ export default function IndiaStates3DMap({
         onAnnounce?.(`Shared ${feat.name} status`);
         return;
       }
-      await navigator.clipboard.writeText(text);
-      onAnnounce?.(`Copied ${feat.name} coordinates and status`);
+      const copied = await copyTextVerified(text);
+      onAnnounce?.(
+        copied
+          ? `Copied ${feat.name} coordinates and status`
+          : `Ready to share ${feat.name} helpline ${feat.helpline}`
+      );
     } catch {
       onAnnounce?.(`Ready to share ${feat.name} helpline ${feat.helpline}`);
     }
@@ -1587,21 +1675,50 @@ export default function IndiaStates3DMap({
               (radarSnap?.cells ?? [])
                 .filter((c) => c.precipMmHr >= 0.2)
                 .map((c) => {
+                  const frame = RADAR_TIMELINE_FRAMES[radarFrameIdx] ?? RADAR_TIMELINE_FRAMES[3];
+                  const shift = (frame.offsetMin / 60) * 18;
                   const [px, py] = projectToSvg(c.lon, c.lat);
                   const [r, g, b] = precipColorRgba(c.precipMmHr);
                   const rad = Math.min(34, 10 + c.precipMmHr * 1.8);
                   return (
                     <circle
                       key={`rain-${c.slug}`}
-                      cx={px}
-                      cy={py}
+                      cx={px + (radarSnap?.driftVecX ?? 0.7) * shift}
+                      cy={py + (radarSnap?.driftVecZ ?? -0.7) * shift}
                       r={rad}
-                      fill={`rgba(${r},${g},${b},0.34)`}
-                      stroke={`rgba(${r},${g},${b},0.72)`}
+                      fill={`rgba(${r},${g},${b},${(0.38 * radarOpacity).toFixed(2)})`}
+                      stroke={`rgba(${r},${g},${b},${(0.76 * radarOpacity).toFixed(2)})`}
                       strokeWidth={1}
                     />
                   );
                 })}
+
+            {showWind &&
+              (radarSnap?.cells ?? []).map((c) => {
+                const [px, py] = projectToSvg(c.lon, c.lat);
+                const { fx, fz } = windDirToWorldFlow(c.windDirDeg);
+                const len = Math.min(24, 10 + c.windKmh * 0.32);
+                const ex = px + fx * len;
+                const ey = py + fz * len;
+                const hx = ex - fx * 5 - fz * 3.5;
+                const hy = ey - fz * 5 + fx * 3.5;
+                const hx2 = ex - fx * 5 + fz * 3.5;
+                const hy2 = ey - fz * 5 - fx * 3.5;
+                const hex = `#${windSpeedColorHex(c.windKmh, oledMode).toString(16).padStart(6, '0')}`;
+                return (
+                  <g key={`wind-${c.slug}`} opacity={radarOpacity}>
+                    <line x1={px} y1={py} x2={ex} y2={ey} stroke={hex} strokeWidth={1.8} strokeLinecap="round" />
+                    <polyline
+                      points={`${hx.toFixed(1)},${hy.toFixed(1)} ${ex.toFixed(1)},${ey.toFixed(1)} ${hx2.toFixed(1)},${hy2.toFixed(1)}`}
+                      fill="none"
+                      stroke={hex}
+                      strokeWidth={1.6}
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    />
+                  </g>
+                );
+              })}
 
             {camps.map((c) => {
               const [cx, cy] = projectToSvg(c.lon, c.lat);
@@ -1680,10 +1797,27 @@ export default function IndiaStates3DMap({
                   ? 'border-[#1E1E22] bg-[#0B0B0D] text-[#38BDF8] hover:border-[#38BDF8]'
                   : 'civic-shadow border-[#E5E7EB] bg-white text-[#0284C7] hover:border-[#0284C7]'
             }`}
-            title="Toggle live weather radar and precipitation intensity layer"
+            title="Toggle animated rain radar and precipitation intensity layer"
           >
             <CloudRain className="h-3.5 w-3.5" aria-hidden="true" />
             <span className="hidden sm:inline">Radar</span>
+          </button>
+
+          <button
+            type="button"
+            aria-pressed={showWind}
+            onClick={() => setShowWind((v) => !v)}
+            className={`flex min-h-[36px] items-center gap-1 rounded-full border px-2.5 text-[11px] font-bold transition-colors ${
+              showWind
+                ? 'border-[#0F766E] bg-[#0F766E] text-white'
+                : oledMode
+                  ? 'border-[#1E1E22] bg-[#0B0B0D] text-[#2DD4BF] hover:border-[#2DD4BF]'
+                  : 'civic-shadow border-[#E5E7EB] bg-white text-[#0F766E] hover:border-[#0F766E]'
+            }`}
+            title="Toggle live animated wind vector streamlines"
+          >
+            <Wind className="h-3.5 w-3.5" aria-hidden="true" />
+            <span className="hidden sm:inline">Wind</span>
           </button>
 
           {!lowBattery2D && (
@@ -1978,68 +2112,30 @@ export default function IndiaStates3DMap({
           )}
         </AnimatePresence>
 
-        {/* Bottom-left live precipitation radar legend or status badge */}
-        {showRadar && !selectedFeature && (
-          <div
-            className={`absolute bottom-3 left-3 z-10 w-[228px] rounded-2xl border p-3 ${
-              oledMode
-                ? 'border-[#1E1E22] bg-[#0B0B0D]/95 text-[#F5F5F7]'
-                : 'civic-shadow border-[#E5E7EB] bg-white/95 text-[#0F172A]'
-            }`}
-            aria-label="Precipitation intensity radar legend"
-          >
-            <div className="flex items-center justify-between gap-2">
-              <span className="flex items-center gap-1.5 text-[11px] font-bold text-[#0284C7]">
-                <CloudRain className="h-3.5 w-3.5" aria-hidden="true" />
-                Live Radar
-              </span>
-              <button
-                type="button"
-                onClick={() => void handleRefreshRadar()}
-                disabled={radarLoading}
-                className="flex h-6 w-6 items-center justify-center rounded-full hover:bg-slate-100/20 disabled:opacity-50"
-                aria-label="Refresh weather radar"
-              >
-                <RefreshCw className={`h-3 w-3 ${radarLoading ? 'animate-spin' : ''}`} />
-              </button>
-            </div>
-            <div className={`mt-1 flex items-center justify-between text-[10.5px] tabular-nums ${oledMode ? 'text-[#8E8E93]' : 'text-[#475569]'}`}>
-              <span>
-                {radarLoading
-                  ? 'Scanning…'
-                  : `${radarSnap?.rainingStations ?? 0} rain cell${radarSnap?.rainingStations === 1 ? '' : 's'}`}
-              </span>
-              <span className="font-mono font-semibold">
-                {radarSnap ? `${radarSnap.peakMmHr.toFixed(1)} mm/h` : '—'}
-              </span>
-            </div>
-            <div className="mt-2 h-2 w-full rounded-full bg-[linear-gradient(90deg,#38bdf8_0%,#10b981_28%,#f59e0b_56%,#ef4444_80%,#d946ef_100%)]" />
-            <div className={`mt-1 flex justify-between font-mono text-[9.5px] tabular-nums ${oledMode ? 'text-[#8E8E93]' : 'text-[#475569]'}`}>
-              <span>Light</span>
-              <span>Mod</span>
-              <span>Heavy</span>
-              <span>Extreme</span>
-            </div>
-            {radarSnap && radarSnap.cells.some((c) => c.precipMmHr >= 0.2) && (
-              <div className="mt-2 space-y-0.5 border-t border-current/10 pt-1.5 text-[10.5px] tabular-nums">
-                {[...radarSnap.cells]
-                  .filter((c) => c.precipMmHr >= 0.2)
-                  .sort((a, b) => b.precipMmHr - a.precipMmHr)
-                  .slice(0, 2)
-                  .map((c) => (
-                    <div key={c.slug} className="flex justify-between gap-2">
-                      <span className="truncate">{c.name}</span>
-                      <span className="shrink-0 font-mono text-[#0284C7]">
-                        {c.precipMmHr.toFixed(1)} · {precipBandLabel(c.precipMmHr)}
-                      </span>
-                    </div>
-                  ))}
-              </div>
-            )}
-          </div>
+        {/* Bottom-left animated Rain Radar & Wind Vector Overlay Controls */}
+        {weatherActive && !selectedFeature && !safeRoute && !routeLoading && !routeError && (
+          <WeatherOverlayControls
+            oledMode={oledMode}
+            showRadar={showRadar}
+            showWind={showWind}
+            onToggleRadar={() => setShowRadar((v) => !v)}
+            onToggleWind={() => setShowWind((v) => !v)}
+            radarSnap={radarSnap}
+            radarLoading={radarLoading}
+            onRefresh={() => void handleRefreshRadar()}
+            playing={radarPlaying && !motionPaused}
+            onTogglePlay={() => setRadarPlaying((v) => !v)}
+            frameIdx={radarFrameIdx}
+            onFrameChange={(idx) => {
+              setRadarPlaying(false);
+              setRadarFrameIdx(idx);
+            }}
+            opacity={radarOpacity}
+            onOpacityChange={setRadarOpacity}
+          />
         )}
 
-        {!showRadar && !selectedFeature && !safeRoute && !routeLoading && !routeError && (
+        {!weatherActive && !selectedFeature && !safeRoute && !routeLoading && !routeError && (
           <div className={`pointer-events-none absolute bottom-3 left-3 z-10 rounded-2xl border px-3.5 py-2 ${oledMode ? 'border-[#1E1E22] bg-[#0B0B0D]' : 'civic-shadow border-[#E5E7EB] bg-white/95'}`}>
             <div className="flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-wider text-[#0F766E]">
               <Activity className="h-3 w-3" />

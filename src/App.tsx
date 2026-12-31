@@ -1132,6 +1132,8 @@ export default function App() {
             permission={sysAlerts.permission}
             soundEnabled={sysAlerts.soundEnabled}
             audioSettings={sysAlerts.audioSettings}
+            ambientSettings={sysAlerts.ambientSettings}
+            ambientPreviewActive={sysAlerts.ambientPreviewActive}
             officialFeed={sysAlerts.officialFeed}
             signals={sysAlerts.signals}
             onEnableNotifications={() => void sysAlerts.enableNotifications()}
@@ -1139,6 +1141,10 @@ export default function App() {
             onUpdateAudioProfile={sysAlerts.updateAudioProfile}
             onPreviewAudio={sysAlerts.previewAudioProfile}
             onResetAudio={sysAlerts.resetAudioSettings}
+            onUpdateAmbientSettings={sysAlerts.updateAmbientSettings}
+            onPreviewAmbient={sysAlerts.previewAmbientCue}
+            onStopAmbientPreview={sysAlerts.stopAmbientPreview}
+            onResetAmbient={sysAlerts.resetAmbientSettings}
             onSendTestSignal={sysAlerts.sendTestSignal}
             onFocusRegion={(regionName) => {
               const feat = findStateFeatureByName(regionName);
@@ -2465,6 +2471,8 @@ export default function App() {
             permission={sysAlerts.permission}
             soundEnabled={sysAlerts.soundEnabled}
             audioSettings={sysAlerts.audioSettings}
+            ambientSettings={sysAlerts.ambientSettings}
+            ambientPreviewActive={sysAlerts.ambientPreviewActive}
             officialFeed={sysAlerts.officialFeed}
             signals={sysAlerts.signals}
             onEnableNotifications={() => void sysAlerts.enableNotifications()}
@@ -2472,6 +2480,10 @@ export default function App() {
             onUpdateAudioProfile={sysAlerts.updateAudioProfile}
             onPreviewAudio={sysAlerts.previewAudioProfile}
             onResetAudio={sysAlerts.resetAudioSettings}
+            onUpdateAmbientSettings={sysAlerts.updateAmbientSettings}
+            onPreviewAmbient={sysAlerts.previewAmbientCue}
+            onStopAmbientPreview={sysAlerts.stopAmbientPreview}
+            onResetAmbient={sysAlerts.resetAmbientSettings}
             onSendTestSignal={sysAlerts.sendTestSignal}
             onFocusRegion={(regionName) => {
               const feat = findStateFeatureByName(regionName);

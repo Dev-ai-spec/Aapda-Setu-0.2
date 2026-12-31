@@ -38,9 +38,19 @@ function broadcastSse(event: string, payload: unknown): void {
 
 // ── Lightweight per-IP rate limiter (zero extra deps) ───────────────────────
 const buckets = new Map<string, { count: number; resetAt: number }>();
+const MAX_BUCKETS = 2000;
 
 function rateLimit(key: string, maxPerMin: number): boolean {
   const now = Date.now();
+  if (buckets.size > MAX_BUCKETS) {
+    for (const [k, v] of buckets) {
+      if (now > v.resetAt) buckets.delete(k);
+    }
+    if (buckets.size > MAX_BUCKETS) {
+      const oldestKey = buckets.keys().next().value;
+      if (oldestKey) buckets.delete(oldestKey);
+    }
+  }
   const entry = buckets.get(key);
   if (!entry || now > entry.resetAt) {
     buckets.set(key, { count: 1, resetAt: now + 60_000 });
@@ -49,6 +59,10 @@ function rateLimit(key: string, maxPerMin: number): boolean {
   if (entry.count >= maxPerMin) return false;
   entry.count += 1;
   return true;
+}
+
+function isValidTicketCode(raw: string): boolean {
+  return /^[A-Za-z0-9_-]{4,24}$/.test(raw);
 }
 
 function haversineKm(lat1: number, lon1: number, lat2: number, lon2: number): number {
@@ -256,7 +270,11 @@ export function registerPlatformRoutes(app: express.Application): void {
 
   app.get('/api/reservations/:ticketCode', async (req, res) => {
     const db = await getDb();
-    const code = String(req.params.ticketCode).slice(0, 24);
+    const code = String(req.params.ticketCode).trim();
+    if (!isValidTicketCode(code)) {
+      res.status(400).json({ error: 'Invalid reservation ticket format.' });
+      return;
+    }
     const reservation = getReservationByCode(db, code);
     if (!reservation) {
       res.status(404).json({ error: 'Reservation ticket not found.' });
@@ -293,6 +311,10 @@ export function registerPlatformRoutes(app: express.Application): void {
   });
 
   app.post('/api/sos', async (req, res) => {
+    if (!isSafeMutationOrigin(req)) {
+      res.status(403).json({ error: 'Cross-origin request rejected.' });
+      return;
+    }
     if (!rateLimit(`sos:${req.ip}`, 20)) {
       res.status(429).json({ error: 'Rate limit reached. If urgent, dial 112 immediately.' });
       return;
@@ -331,7 +353,11 @@ export function registerPlatformRoutes(app: express.Application): void {
   app.get('/api/sos/ticket/:ticketCode', async (req, res) => {
     const db = await getDb();
     ensurePlatformSchema(db);
-    const code = String(req.params.ticketCode).slice(0, 24);
+    const code = String(req.params.ticketCode).trim();
+    if (!isValidTicketCode(code)) {
+      res.status(400).json({ error: 'Invalid SOS ticket format.' });
+      return;
+    }
     const ticket = queryOne<SosRequestRow>(
       db,
       `SELECT sr.id, sr.ticket_code, sr.hazard_type, sr.people_count, sr.status, sr.responder_eta_min,

@@ -634,7 +634,13 @@ export function verifyAndBackupDb(db: Database): {
 const FORBIDDEN_SQL_KEYWORDS =
   /\b(INSERT|UPDATE|DELETE|DROP|ALTER|CREATE|REPLACE|TRUNCATE|ATTACH|DETACH|VACUUM|REINDEX|PRAGMA|LOAD_EXTENSION|BEGIN|COMMIT|ROLLBACK)\b/i;
 
+const BLOCKED_CONSOLE_TABLES =
+  /\b(users|trusted_contacts|access_requests|audit_logs|sos_requests|sos_updates|shelter_reservations|v_active_sos_queue)\b/i;
+
 export function runSafeSelectQuery(db: Database, rawSql: string) {
+  if (rawSql.length > 2000) {
+    throw new Error('Query exceeds maximum allowed length (2000 characters).');
+  }
   const trimmed = rawSql.trim().replace(/;+\s*$/, '');
   if (!trimmed) {
     throw new Error('Query cannot be empty.');
@@ -642,7 +648,7 @@ export function runSafeSelectQuery(db: Database, rawSql: string) {
   if (trimmed.includes(';')) {
     throw new Error('Only a single SQL statement is allowed.');
   }
-  // Strip SQL comments before checking leading verb and forbidden keywords
+  // Strip SQL comments before checking leading verb, forbidden keywords, and private tables
   const stripped = trimmed
     .replace(/--.*$/gm, ' ')
     .replace(/\/\*[\s\S]*?\*\//g, ' ')
@@ -653,6 +659,9 @@ export function runSafeSelectQuery(db: Database, rawSql: string) {
   }
   if (FORBIDDEN_SQL_KEYWORDS.test(stripped)) {
     throw new Error('Modifying or administrative SQL statements are blocked in the console.');
+  }
+  if (BLOCKED_CONSOLE_TABLES.test(stripped)) {
+    throw new Error('Private user, SOS, reservation, and audit tables are protected and cannot be queried from the public console.');
   }
 
   const start = performance.now();

@@ -15,6 +15,7 @@ import { getLiveFeeds } from './server/liveFeeds.ts';
 import { findSafestRouteToOpenCamp, type CampCandidate, type HazardPoint } from './server/intelligence.ts';
 import { generateSituationReportPdf, type SituationReportPayload } from './server/situationReport.ts';
 import { registerPlatformRoutes } from './server/platformRoutes.ts';
+import { isSafeMutationOrigin } from './server/auth.ts';
 
 const VALID_TYPES = new Set([
   'Flood',
@@ -46,9 +47,91 @@ function asCleanString(raw: unknown, maxLen: number): string {
   return raw.trim().slice(0, maxLen);
 }
 
+function safeHttpUrl(raw: string | undefined, fallback: string): string {
+  if (!raw) return fallback;
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.toString() : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function escapeLikePattern(raw: string): string {
+  return raw.replace(/[\\%_]/g, '\\$&');
+}
+
+const apiBuckets = new Map<string, { count: number; resetAt: number }>();
+const MAX_API_BUCKETS = 2000;
+
+function checkGlobalApiRateLimit(ip: string, maxPerMin = 180): boolean {
+  const now = Date.now();
+  if (apiBuckets.size > MAX_API_BUCKETS) {
+    for (const [k, v] of apiBuckets) {
+      if (now > v.resetAt) apiBuckets.delete(k);
+    }
+    if (apiBuckets.size > MAX_API_BUCKETS) {
+      const oldestKey = apiBuckets.keys().next().value;
+      if (oldestKey) apiBuckets.delete(oldestKey);
+    }
+  }
+  const entry = apiBuckets.get(ip);
+  if (!entry || now > entry.resetAt) {
+    apiBuckets.set(ip, { count: 1, resetAt: now + 60_000 });
+    return true;
+  }
+  if (entry.count >= maxPerMin) return false;
+  entry.count += 1;
+  return true;
+}
+
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: '1mb' }));
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  // Baseline HTTP security headers (iframe-compatible: avoids X-Frame-Options)
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Cross-Origin-Resource-Policy', 'same-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), payment=(), usb=(), magnetometer=()');
+    if (process.env.NODE_ENV === 'production') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+  });
+
+  // Bounded global API rate limit against flooding / DoS
+  app.use('/api', (req, res, next) => {
+    if (req.path === '/stream') return next();
+    const clientIp = req.ip || 'unknown';
+    if (!checkGlobalApiRateLimit(clientIp, 180)) {
+      res.status(429).json({ error: 'Too many requests. Please slow down and try again shortly.' });
+      return;
+    }
+    next();
+  });
+
+  // Origin check on all state-changing API requests (CSRF safeguard)
+  app.use('/api', (req, res, next) => {
+    if (req.method === 'POST' || req.method === 'PUT' || req.method === 'PATCH' || req.method === 'DELETE') {
+      if (!isSafeMutationOrigin(req)) {
+        res.status(403).json({ error: 'Cross-origin request rejected.' });
+        return;
+      }
+    }
+    next();
+  });
+
+  app.use(express.json({ limit: '256kb' }));
+  app.use((err: unknown, _req: express.Request, res: express.Response, next: express.NextFunction) => {
+    if (err instanceof SyntaxError && 'body' in err) {
+      res.status(400).json({ error: 'Malformed JSON request body.' });
+      return;
+    }
+    next(err);
+  });
 
   // Warm up SQLite DB lazily on first request or before listening
   await getDb();
@@ -131,8 +214,8 @@ async function startServer() {
       }
       const search = asCleanString(req.query.q, 80);
       if (search) {
-        clauses.push('(d.title LIKE ? OR d.district LIKE ? OR s.name LIKE ?)');
-        const like = `%${search}%`;
+        clauses.push("(d.title LIKE ? ESCAPE '\\' OR d.district LIKE ? ESCAPE '\\' OR s.name LIKE ? ESCAPE '\\')");
+        const like = `%${escapeLikePattern(search)}%`;
         params.push(like, like, like);
       }
 
@@ -231,8 +314,8 @@ async function startServer() {
       if (lat < 5 || lat > 38 || lon < 67 || lon > 98) {
         return res.status(400).json({ error: 'Coordinates must fall within India bounds (Lat 5–38, Lon 67–98).' });
       }
-      if (!Number.isFinite(affected_count) || !Number.isFinite(casualties)) {
-        return res.status(400).json({ error: 'Counts must be valid numbers.' });
+      if (!Number.isFinite(affected_count) || !Number.isFinite(casualties) || affected_count > 1_000_000_000 || casualties > 100_000_000) {
+        return res.status(400).json({ error: 'Counts must be valid numbers within realistic bounds.' });
       }
 
       const db = await getDb();
@@ -302,6 +385,12 @@ async function startServer() {
 
       if (!title || !district || !state_id || lat === null || lon === null) {
         return res.status(400).json({ error: 'Invalid incident fields.' });
+      }
+      if (lat < 5 || lat > 38 || lon < 67 || lon > 98) {
+        return res.status(400).json({ error: 'Coordinates must fall within India bounds (Lat 5–38, Lon 67–98).' });
+      }
+      if (!Number.isFinite(affected_count) || !Number.isFinite(casualties) || affected_count > 1_000_000_000 || casualties > 100_000_000) {
+        return res.status(400).json({ error: 'Counts must be valid numbers within realistic bounds.' });
       }
       if (!VALID_TYPES.has(disaster_type) || !VALID_SEVERITIES.has(severity) || !VALID_STATUSES.has(status)) {
         return res.status(400).json({ error: 'Invalid enum value for type, severity, or status.' });
@@ -498,7 +587,7 @@ async function startServer() {
         req.body?.quantity_allocated !== undefined
           ? Math.max(0, Math.round(Number(req.body.quantity_allocated)))
           : existing.quantity_allocated;
-      if (!Number.isFinite(avail) || !Number.isFinite(alloc)) {
+      if (!Number.isFinite(avail) || !Number.isFinite(alloc) || avail > 1_000_000_000 || alloc > 1_000_000_000) {
         return res.status(400).json({ error: 'Stock values must be valid numbers.' });
       }
       executeWrite(
@@ -847,24 +936,25 @@ async function startServer() {
     } else if (sachetRes.status === 'fulfilled' && sachetRes.value.ok) {
       const etag = sachetRes.value.headers.get('etag');
       if (etag) sachetUpstreamEtag = etag;
-      const xml = await sachetRes.value.text();
+      const rawXml = await sachetRes.value.text();
+      const xml = rawXml.slice(0, 512_000);
       const items = xml.match(/<item[\s\S]*?<\/item>/gi) ?? [];
       for (const [idx, item] of items.slice(0, 12).entries()) {
         const title = extractTag(item, 'title');
         if (!title) continue;
         const description = extractTag(item, 'description') || title;
         const pubDate = extractTag(item, 'pubDate') || new Date().toISOString();
-        const link = extractTag(item, 'link') || 'https://sachet.ndma.gov.in';
+        const link = extractTag(item, 'link');
         const guid = extractTag(item, 'guid') || `sachet-${idx}-${title.slice(0, 16)}`;
         sachetAlerts.push({
-          id: guid,
+          id: guid.slice(0, 120),
           title: title.slice(0, 140),
           agency: 'NDMA SACHET',
           severity: inferSeverity(`${title} ${description}`),
           region: 'India',
           summary: description.slice(0, 280),
-          issuedAt: pubDate,
-          sourceUrl: link.startsWith('http') ? link : 'https://sachet.ndma.gov.in',
+          issuedAt: pubDate.slice(0, 64),
+          sourceUrl: safeHttpUrl(link, 'https://sachet.ndma.gov.in'),
         });
       }
       liveSuccess = true;
@@ -893,7 +983,7 @@ async function startServer() {
           lat: Number(coords[1]),
           depthKm: typeof coords[2] === 'number' ? Math.round(coords[2]) : 10,
           timeIso: new Date(f.properties?.time ?? Date.now()).toISOString(),
-          url: f.properties?.url ?? 'https://earthquake.usgs.gov',
+          url: safeHttpUrl(f.properties?.url, 'https://earthquake.usgs.gov'),
         });
       }
       liveSuccess = true;

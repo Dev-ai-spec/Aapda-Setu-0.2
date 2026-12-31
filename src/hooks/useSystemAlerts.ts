@@ -9,6 +9,19 @@ import {
   type AlertSeverityLevel,
   type SeverityAudioProfile,
 } from '../lib/alertAudio.ts';
+import {
+  DEFAULT_AMBIENT_AUDIO_SETTINGS,
+  getActiveAmbientCue,
+  loadAmbientAudioSettings,
+  playAmbientWeatherCue,
+  resolveAmbientCue,
+  saveAmbientAudioSettings,
+  shouldTriggerAmbientForLevel,
+  stopAmbientWeatherCue,
+  updateActiveAmbientVolume,
+  type AmbientAudioSettings,
+  type AmbientWeatherCue,
+} from '../lib/ambientWeatherAudio.ts';
 import { idbGet, idbSet } from '../lib/storage.ts';
 import { parseOfficialLiveFeed, type OfficialLiveFeedResponse } from '../lib/validators.ts';
 
@@ -71,6 +84,11 @@ export function useSystemAlerts(alerts: AlertRecord[], disasters: DisasterRecord
     loadAlertAudioSettings()
   );
 
+  const [ambientSettings, setAmbientSettings] = useState<AmbientAudioSettings>(() =>
+    loadAmbientAudioSettings()
+  );
+  const [ambientPreviewActive, setAmbientPreviewActive] = useState(false);
+
   const [officialFeed, setOfficialFeed] = useState<OfficialLiveFeedResponse | null>(null);
   const [signals, setSignals] = useState<LiveAlertSignal[]>([]);
   const [bannerSignal, setBannerSignal] = useState<LiveAlertSignal | null>(null);
@@ -121,6 +139,74 @@ export function useSystemAlerts(alerts: AlertRecord[], disasters: DisasterRecord
     saveAlertAudioSettings(next);
   }, []);
 
+  const updateAmbientSettings = useCallback((patch: Partial<AmbientAudioSettings>) => {
+    setAmbientSettings((prev) => {
+      const next: AmbientAudioSettings = {
+        ...prev,
+        ...patch,
+      };
+      saveAmbientAudioSettings(next);
+      return next;
+    });
+    if (patch.volume !== undefined) {
+      if (patch.volume <= 0) {
+        stopAmbientWeatherCue();
+      } else {
+        updateActiveAmbientVolume(patch.volume);
+      }
+    }
+    if (patch.cue === 'off' || patch.enabled === false) {
+      stopAmbientWeatherCue();
+    }
+  }, []);
+
+  const stopAmbientPreview = useCallback(() => {
+    stopAmbientWeatherCue();
+    setAmbientPreviewActive(false);
+  }, []);
+
+  const previewAmbientCue = useCallback(
+    (overrideCue?: AmbientWeatherCue) => {
+      const targetCue = overrideCue ?? ambientSettings.cue;
+      const resolved = resolveAmbientCue(targetCue, 'Severe cyclone storm heavy rain');
+      if (!resolved || ambientSettings.volume <= 0) {
+        stopAmbientWeatherCue();
+        setAmbientPreviewActive(false);
+        return;
+      }
+      if (ambientPreviewActive && getActiveAmbientCue() === resolved) {
+        stopAmbientWeatherCue();
+        setAmbientPreviewActive(false);
+        return;
+      }
+      setAmbientPreviewActive(true);
+      const started = playAmbientWeatherCue(
+        resolved,
+        ambientSettings.volume,
+        ambientSettings.durationSec,
+        () => setAmbientPreviewActive(false)
+      );
+      if (!started) {
+        setAmbientPreviewActive(false);
+      }
+    },
+    [ambientPreviewActive, ambientSettings.cue, ambientSettings.durationSec, ambientSettings.volume]
+  );
+
+  const resetAmbientSettings = useCallback(() => {
+    const next: AmbientAudioSettings = { ...DEFAULT_AMBIENT_AUDIO_SETTINGS };
+    setAmbientSettings(next);
+    saveAmbientAudioSettings(next);
+    stopAmbientWeatherCue();
+    setAmbientPreviewActive(false);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      stopAmbientWeatherCue();
+    };
+  }, []);
+
   const emitSignal = useCallback(
     (sig: Omit<LiveAlertSignal, 'timestamp' | 'read'>, triggerSystem = true) => {
       const full: LiveAlertSignal = {
@@ -132,12 +218,22 @@ export function useSystemAlerts(alerts: AlertRecord[], disasters: DisasterRecord
       setBannerSignal(full);
       if (soundEnabled) {
         playSeverityAlertAudio(full.level, audioSettings[full.level], false);
+        if (shouldTriggerAmbientForLevel(ambientSettings, full.level)) {
+          const resolvedCue = resolveAmbientCue(ambientSettings.cue, `${full.title} ${full.body}`);
+          if (resolvedCue) {
+            playAmbientWeatherCue(
+              resolvedCue,
+              ambientSettings.volume,
+              ambientSettings.durationSec
+            );
+          }
+        }
       }
       if (triggerSystem) {
         void fireSystemNotification(`Aapada Setu • ${full.title}`, full.body, full.id);
       }
     },
-    [audioSettings, soundEnabled]
+    [ambientSettings, audioSettings, soundEnabled]
   );
 
   // Fetch keyless official live alerts (NDMA SACHET + USGS India M3.5+) with 5s timeout + IDB cache
@@ -301,6 +397,8 @@ export function useSystemAlerts(alerts: AlertRecord[], disasters: DisasterRecord
     permission,
     soundEnabled,
     audioSettings,
+    ambientSettings,
+    ambientPreviewActive,
     officialFeed,
     signals,
     bannerSignal,
@@ -310,6 +408,10 @@ export function useSystemAlerts(alerts: AlertRecord[], disasters: DisasterRecord
     updateAudioProfile,
     previewAudioProfile,
     resetAudioSettings,
+    updateAmbientSettings,
+    previewAmbientCue,
+    stopAmbientPreview,
+    resetAmbientSettings,
     sendTestSignal,
     markAllRead,
     clearBanner,

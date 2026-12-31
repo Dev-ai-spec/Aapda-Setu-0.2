@@ -98,16 +98,17 @@ export function clearSessionCookie(res: express.Response): void {
  * Verifies CSRF Origin / X-Requested-With on cookie-authenticated mutating routes.
  */
 export function isSafeMutationOrigin(req: express.Request): boolean {
-  if (req.headers['x-requested-with']) return true;
   const origin = req.headers.origin;
-  if (!origin) return true; // same-origin non-browser or server call
-  const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
-  if (!host) return false;
-  try {
-    return new URL(origin).host === host;
-  } catch {
-    return false;
+  if (origin) {
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    if (!host) return false;
+    try {
+      return new URL(origin).host === host;
+    } catch {
+      return false;
+    }
   }
+  return true;
 }
 
 interface JwkKey {
@@ -188,7 +189,7 @@ export async function verifyGoogleIdToken(idToken: string, expectedAudience: str
   if (!claims.exp || claims.exp < Math.floor(Date.now() / 1000)) {
     throw new Error('Google token has expired.');
   }
-  if (!claims.sub || !claims.email || claims.email_verified === false) {
+  if (!claims.sub || !claims.email || claims.email_verified !== true) {
     throw new Error('Verified Google email claim required.');
   }
 
